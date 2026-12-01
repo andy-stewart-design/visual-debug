@@ -42,17 +42,20 @@ function makeTracking(overrides: Partial<Parameters<typeof createTrackingControl
   let targets: { anchor?: Element; hover?: Element } = { anchor };
   let refreshes = 0;
   let pointerPresent = true;
+  let pointerRefreshes = 0;
   let measuring = false;
   let uiConnected = true;
   let uiDisconnects = 0;
-  let resizeCallback: (() => void) | undefined;
+  let resizeCallback: ((entries: readonly Pick<ResizeObserverEntry, 'target'>[]) => void) | undefined;
   let mutationCallback: ((records: readonly { target: Node; addedNodes: NodeList; removedNodes: NodeList; type: string }[]) => void) | undefined;
   const resize = {
     observed: [] as Element[],
     unobserved: [] as Element[],
+    boxes: [] as ResizeObserverOptions[],
     disconnects: 0,
-    observe(element: Element) {
+    observe(element: Element, options: ResizeObserverOptions) {
       this.observed.push(element);
+      this.boxes.push(options);
     },
     unobserve(element: Element) {
       this.unobserved.push(element);
@@ -86,7 +89,7 @@ function makeTracking(overrides: Partial<Parameters<typeof createTrackingControl
     },
     picker: {
       hasPointer: () => pointerPresent,
-      refreshPointer: () => undefined,
+      refreshPointer: () => { pointerRefreshes += 1; },
     },
     isMeasuring: () => measuring,
     isOwnElement: () => false,
@@ -124,6 +127,9 @@ function makeTracking(overrides: Partial<Parameters<typeof createTrackingControl
     },
     get mutationCallback() {
       return mutationCallback;
+    },
+    get pointerRefreshes() {
+      return pointerRefreshes;
     },
     get refreshes() {
       return refreshes;
@@ -177,13 +183,78 @@ describe('createTrackingController', () => {
 
     expect(tracking.resize.unobserved).toEqual([tracking.anchor]);
     expect(tracking.resize.observed).toEqual([tracking.anchor, replacement]);
+    expect(tracking.resize.boxes).toEqual([{ box: 'border-box' }, { box: 'border-box' }]);
     tracking.controller.dispose();
+  });
+
+  it('refreshes the selected anchor on visible blurred resizes without pointer work or sampling', () => {
+    const tracking = makeTracking();
+    const hover = target();
+    const replacement = target();
+    tracking.measuring = true;
+    tracking.targets = { anchor: tracking.anchor, hover };
+    tracking.frameScheduler.runNext();
+    expect(tracking.pointerRefreshes).toBe(1);
+    expect(tracking.frameScheduler.pending()).toBe(1);
+
+    tracking.pageWindow.dispatchEvent(new Event('blur'));
+    expect(tracking.frameScheduler.pending()).toBe(0);
+    expect(tracking.resize.disconnects).toBe(0);
+    expect(tracking.resize.unobserved).toEqual([hover]);
+    expect(tracking.mutation.disconnects).toBe(1);
+
+    tracking.targets = { anchor: replacement, hover };
+    tracking.frameScheduler.runNext();
+    expect(tracking.resize.unobserved).toEqual([hover, tracking.anchor]);
+    expect(tracking.resize.observed.at(-1)).toBe(replacement);
+    tracking.resizeCallback?.([{ target: hover }, { target: tracking.anchor }]);
+    expect(tracking.frameScheduler.pending()).toBe(0);
+    const beforeResize = tracking.refreshes;
+    tracking.resizeCallback?.([{ target: replacement }]);
+    tracking.frameScheduler.runNext();
+    expect(tracking.refreshes).toBe(beforeResize + 1);
+    expect(tracking.pointerRefreshes).toBe(1);
+    expect(tracking.frameScheduler.pending()).toBe(0);
+
+    tracking.targets = { hover };
+    expect(tracking.resize.unobserved.at(-1)).toBe(replacement);
+    tracking.resizeCallback?.([{ target: hover }]);
+    expect(tracking.frameScheduler.pending()).toBe(0);
+
+    tracking.pageWindow.dispatchEvent(new Event('focus'));
+    tracking.frameScheduler.runNext();
+    expect(tracking.pointerRefreshes).toBe(2);
+    expect(tracking.mutation.observeCalls).toBe(2);
+    expect(tracking.resize.observed.at(-1)).toBe(hover);
+    tracking.controller.dispose();
+  });
+
+  it('cancels blurred resize work when hidden or disposed', () => {
+    const tracking = makeTracking();
+    tracking.pageWindow.dispatchEvent(new Event('blur'));
+    tracking.resizeCallback?.([{ target: tracking.anchor }]);
+    expect(tracking.frameScheduler.pending()).toBe(1);
+    tracking.pageDocument.visibilityState = 'hidden';
+    tracking.pageDocument.dispatchEvent(new Event('visibilitychange'));
+    tracking.resizeCallback?.([{ target: tracking.anchor }]);
+    expect(tracking.frameScheduler.pending()).toBe(0);
+    expect(tracking.resize.disconnects).toBe(1);
+
+    tracking.pageDocument.visibilityState = 'visible';
+    tracking.pageDocument.dispatchEvent(new Event('visibilitychange'));
+    expect(tracking.mutation.observeCalls).toBe(1);
+    expect(tracking.frameScheduler.pending()).toBe(1);
+    tracking.controller.dispose();
+    tracking.resizeCallback?.([{ target: tracking.anchor }]);
+    expect(tracking.frameScheduler.pending()).toBe(0);
+    expect(tracking.resize.disconnects).toBe(2);
+    expect(tracking.refreshes).toBe(0);
   });
 
   it('coalesces observer invalidation and stops all work on hidden or dispose', () => {
     const tracking = makeTracking();
-    tracking.resizeCallback?.();
-    tracking.resizeCallback?.();
+    tracking.resizeCallback?.([{ target: tracking.anchor }]);
+    tracking.resizeCallback?.([{ target: tracking.anchor }]);
     tracking.mutationCallback?.([
       {
         target: { nodeType: 3 } as Node,

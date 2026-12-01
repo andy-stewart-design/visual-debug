@@ -708,3 +708,8 @@ select {
     gap: 8px;
   }
 }
+
+.padding-transition-target {
+  padding: 4.89668px;
+  transition: all 1s linear;
+}

@@ -4,6 +4,7 @@ import { defineContentScript } from 'wxt/utils/define-content-script';
 import { createInspectionSession } from '../lib/session';
 import {
   INSPECTION_STATE_MESSAGE,
+  makePreviewResponse,
   type InspectionState,
   validateInspectionPreviewRequest,
   validateStyleEditRequest,
@@ -45,7 +46,7 @@ export default defineContentScript({
 
     // Do not make this listener async: unhandled messages must return undefined,
     // not a promise which claims the response channel from another listener.
-    const onMessage = (message: unknown, sender: Browser.runtime.MessageSender) => {
+    const onMessage = (message: unknown, sender: Browser.runtime.MessageSender, sendResponse: (response: unknown) => void) => {
       if (shuttingDown || !validateSender(sender, browser.runtime.id)) return undefined;
       const boundTabId = controller?.getState().identity.tabId;
       const edit = validateStyleEditRequest(message, boundTabId);
@@ -55,8 +56,9 @@ export default defineContentScript({
       }
       const preview = validateInspectionPreviewRequest(message, boundTabId);
       if (preview) {
-        if (!controller) return { kind: preview.kind, ok: false, tabId: preview.tabId, documentId: preview.documentId, sequence: preview.sequence };
-        return controller.handlePreview(preview);
+        // Chrome does not send a response from a plain synchronous return value.
+        sendResponse(controller ? controller.handlePreview(preview) : makePreviewResponse(preview, false));
+        return undefined;
       }
       const request = validateInspectionRequest(message, boundTabId);
       if (!request) return undefined;

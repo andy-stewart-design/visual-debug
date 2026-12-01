@@ -468,6 +468,12 @@ function App() {
         </div>
       </section>
 
+      <section class="section-card" aria-labelledby="padding-transition-heading">
+        <h2 id="padding-transition-heading">Padding transition fixture</h2>
+        <p>Inspect the target below and use the sidebar arrows to change its padding.</p>
+        <button class="padding-transition-target" type="button">Padding target (transition: all)</button>
+      </section>
+
       <section class="destination" id="safe-destination" aria-labelledby="destination-heading">
         <div class="section-kicker">LOCAL HASH DESTINATION</div>
         <h2 id="destination-heading">Safe destination reached</h2>

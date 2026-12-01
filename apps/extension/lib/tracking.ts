@@ -7,7 +7,7 @@ export type FrameScheduler = Readonly<{
 }>;
 
 type ResizeObserverLike = Readonly<{
-  observe: (target: Element) => void;
+  observe: (target: Element, options: ResizeObserverOptions) => void;
   unobserve: (target: Element) => void;
   disconnect: () => void;
 }>;
@@ -38,9 +38,9 @@ export type TrackingOptions = Readonly<{
   onUiDisconnected: () => void;
   scheduler?: FrameScheduler;
   windowTarget?: EventTarget;
-  documentTarget?: EventTarget & { readonly visibilityState?: string };
+  documentTarget?: EventTarget & { readonly visibilityState?: string; hasFocus?: () => boolean };
   documentRoot?: Node;
-  createResizeObserver?: (callback: () => void) => ResizeObserverLike;
+  createResizeObserver?: (callback: (entries: readonly Pick<ResizeObserverEntry, 'target'>[]) => void) => ResizeObserverLike;
   createMutationObserver?: (callback: (records: readonly MutationRecordLike[]) => void) => MutationObserverLike;
 }>;
 
@@ -86,15 +86,15 @@ function hasPageMutation(
 function createTargetObserver(
   selection: Pick<SelectionController, 'getTargets'>,
   observer: ResizeObserverLike,
-): { sync: () => void; disconnect: () => void } {
+): { sync: (includeHover: boolean) => void; disconnect: () => void } {
   let observed = new Set<Element>();
   let disconnected = false;
 
-  const sync = () => {
+  const sync = (includeHover: boolean) => {
     if (disconnected) return;
     const targets = selection.getTargets();
     const next = new Set<Element>();
-    for (const target of [targets.anchor, targets.hover]) {
+    for (const target of [targets.anchor, includeHover ? targets.hover : undefined]) {
       if (target && target.isConnected) next.add(target);
     }
 
@@ -102,7 +102,7 @@ function createTargetObserver(
       if (!next.has(target)) observer.unobserve(target);
     }
     for (const target of next) {
-      if (!observed.has(target)) observer.observe(target);
+      if (!observed.has(target)) observer.observe(target, { box: 'border-box' });
     }
     observed = next;
   };
@@ -131,7 +131,7 @@ export function createTrackingController(options: TrackingOptions): TrackingCont
   const isVisible = () => documentTarget.visibilityState === undefined || documentTarget.visibilityState === 'visible';
 
   let disposed = false;
-  let focused = true;
+  let focused = documentTarget.hasFocus?.() ?? true;
   let frame: number | undefined;
   let resizeObserver: ResizeObserverLike | undefined;
   let mutationObserver: MutationObserverLike | undefined;
@@ -145,7 +145,7 @@ export function createTrackingController(options: TrackingOptions): TrackingCont
     frame = undefined;
   };
 
-  const syncObservers = () => targetObserver?.sync();
+  const syncObservers = () => targetObserver?.sync(focused);
 
   const handleDisconnectedUi = () => {
     if (disposed) return false;
@@ -163,15 +163,18 @@ export function createTrackingController(options: TrackingOptions): TrackingCont
   const checkUiConnected = () =>
     !disposed && (options.isUiConnected() || handleDisconnectedUi());
 
+  const canRefresh = () => isVisible() && (focused || Boolean(options.selection.getTargets().anchor));
+
   const schedule = () => {
-    if (!checkUiConnected() || !active() || frame !== undefined) return;
+    if (!checkUiConnected() || !canRefresh() || frame !== undefined) return;
     frame = scheduler.request(() => {
       frame = undefined;
-      if (!checkUiConnected() || !active()) return;
+      if (!checkUiConnected() || !canRefresh()) return;
 
       // Re-hit-test first: a stationary pointer can now be over a different
       // element after its old target moved, transformed, or was removed.
-      options.picker.refreshPointer();
+      // While blurred, refresh only selection geometry, not the stale pointer.
+      if (focused) options.picker.refreshPointer();
       options.selection.refresh();
       syncObservers();
 
@@ -192,6 +195,10 @@ export function createTrackingController(options: TrackingOptions): TrackingCont
     targetObserver = undefined;
     resizeObserver?.disconnect();
     resizeObserver = undefined;
+    disconnectMutationObserver();
+  };
+
+  const disconnectMutationObserver = () => {
     mutationObserver?.disconnect();
     mutationObserver = undefined;
   };
@@ -202,10 +209,7 @@ export function createTrackingController(options: TrackingOptions): TrackingCont
   };
 
   const resume = () => {
-    if (!checkUiConnected() || !active()) return;
-    if (!resizeObserver || !mutationObserver || !targetObserver) {
-      setupObservers();
-    }
+    setupObservers();
     syncObservers();
     schedule();
   };
@@ -219,7 +223,9 @@ export function createTrackingController(options: TrackingOptions): TrackingCont
   };
   const onWindowBlur = () => {
     focused = false;
-    pause();
+    cancelFrame();
+    disconnectMutationObserver();
+    syncObservers();
   };
   const onWindowFocus = () => {
     focused = true;
@@ -227,44 +233,35 @@ export function createTrackingController(options: TrackingOptions): TrackingCont
   };
 
   const setupObservers = () => {
-    if (
-      disposed ||
-      !checkUiConnected() ||
-      !active() ||
-      resizeObserver ||
-      mutationObserver ||
-      targetObserver
-    ) return;
+    if (!checkUiConnected() || !isVisible()) return;
 
-    let nextResizeObserver: ResizeObserverLike | undefined;
-    let nextTargetObserver: ReturnType<typeof createTargetObserver> | undefined;
-    let nextMutationObserver: MutationObserverLike | undefined;
     try {
-      nextResizeObserver = (options.createResizeObserver ?? ((callback) =>
-        new ResizeObserver(callback))).call(undefined, () => schedule());
-      nextTargetObserver = createTargetObserver(options.selection, nextResizeObserver);
+      if (!resizeObserver) {
+        resizeObserver = (options.createResizeObserver ?? ((callback) =>
+          new ResizeObserver(callback)))((entries) => {
+          const { anchor } = options.selection.getTargets();
+          if (focused || (anchor && entries.some((entry) => entry.target === anchor))) schedule();
+        });
+        targetObserver = createTargetObserver(options.selection, resizeObserver);
+      }
 
-      nextMutationObserver = (options.createMutationObserver ?? ((callback) =>
-        new MutationObserver(callback as MutationCallback))).call(undefined, (records) => {
-        // Check connection before filtering extension-owned records: removing
-        // the Shadow host itself is an owned mutation, but it must end the
-        // session rather than leave page listeners and observers running.
-        if (!checkUiConnected()) return;
-        if (records.some((record) => hasPageMutation(record, options.isOwnElement))) schedule();
-      });
-      nextMutationObserver.observe(documentRoot, {
-        subtree: true,
-        childList: true,
-        attributes: true,
-        characterData: true,
-      });
-      resizeObserver = nextResizeObserver;
-      targetObserver = nextTargetObserver;
-      mutationObserver = nextMutationObserver;
+      if (focused && !mutationObserver) {
+        mutationObserver = (options.createMutationObserver ?? ((callback) =>
+          new MutationObserver(callback as MutationCallback)))((records) => {
+          // Check connection before filtering extension-owned records: removing
+          // the Shadow host itself is an owned mutation, but it must end the session.
+          if (!active() || !checkUiConnected()) return;
+          if (records.some((record) => hasPageMutation(record, options.isOwnElement))) schedule();
+        });
+        mutationObserver.observe(documentRoot, {
+          subtree: true,
+          childList: true,
+          attributes: true,
+          characterData: true,
+        });
+      }
     } catch (error) {
-      nextTargetObserver?.disconnect();
-      nextMutationObserver?.disconnect();
-      nextResizeObserver?.disconnect();
+      disconnectObservers();
       throw error;
     }
   };
@@ -296,7 +293,12 @@ export function createTrackingController(options: TrackingOptions): TrackingCont
     setupObservers();
     if (!disposed) {
       syncObservers();
-      unsubscribeTargets = options.selection.subscribeTargets(schedule);
+      unsubscribeTargets = options.selection.subscribeTargets(() => {
+        // Keep observing the current anchor even when losing the selection
+        // means there is no blurred refresh frame to reconcile the targets.
+        if (!focused) syncObservers();
+        schedule();
+      });
     }
   } catch (error) {
     dispose();

@@ -1,7 +1,6 @@
 import { createEffect, createSignal, type Accessor } from 'solid-js';
-import type { StyleEditResponse } from '../../lib/inspection-protocol';
 import type { PaddingValues } from '../../lib/style-edit';
-import { parsePaddingInput, adjustPaddingValue } from '../../lib/style-edit';
+import { parsePaddingInput } from '../../lib/style-edit';
 import { paddingTargetKey, type PaddingTarget } from '../../lib/padding-target';
 import type { SidebarPresentation } from '../../lib/sidebar-state';
 import {
@@ -17,23 +16,14 @@ import {
   updatePaddingPreviewInteraction,
   type PaddingPreviewInteraction,
 } from '../../lib/padding-preview-interaction';
+import { createPaddingDraft, type PaddingDraft } from '../../lib/padding-draft';
 import s from './styles.module.css';
 
 type PaddingSectionProps = {
   presentation: Accessor<SidebarPresentation>;
   onPreview: (visible: boolean) => void;
   onEdit: (sides: PaddingValues) => string | undefined;
-  editAck: Accessor<StyleEditResponse | undefined>;
 };
-
-type Drafts = Partial<Record<PaddingField, string>>;
-type PendingEdit = {
-  editId: string;
-  targetKey: string;
-  text: string;
-};
-
-type PendingEdits = Partial<Record<PaddingField, PendingEdit>>;
 
 export default function PaddingSection(props: PaddingSectionProps) {
   const presentation = () => props.presentation();
@@ -47,8 +37,8 @@ export default function PaddingSection(props: PaddingSectionProps) {
     { hovered: false, focused: false },
   );
   const [mode, setMode] = createSignal<PaddingMode>('independent');
-  const [drafts, setDrafts] = createSignal<Drafts>({});
-  const [pending, setPending] = createSignal<PendingEdits>({});
+  const [draft, setDraft] = createSignal<PaddingDraft | undefined>();
+  const editor = createPaddingDraft(setDraft);
   const active = () => isPaddingPreviewActive(interaction());
   const target = (): PaddingTarget | undefined => {
     const view = presentation().view;
@@ -66,37 +56,9 @@ export default function PaddingSection(props: PaddingSectionProps) {
   createEffect(() => ({ current: selection(), key: currentTargetKey() }), ({ current, key }) => {
     if (key !== lastTargetKey) {
       lastTargetKey = key;
-      setDrafts({});
-      setPending({});
+      editor.clear();
       if (current) setMode(choosePaddingMode(current.computedStyle.padding));
     }
-  });
-
-  createEffect(() => ({ ack: props.editAck(), entries: Object.entries(pending()), key: currentTargetKey() }), ({ ack, entries, key }) => {
-    if (!ack) return;
-    const ackKey = paddingTargetKey({
-      tabId: ack.tabId,
-      documentId: ack.documentId,
-      selectionId: ack.selectionId,
-    });
-    const match = entries.find(([, value]) => value?.editId === ack.editId && value.targetKey === ackKey);
-    if (!match || key !== ackKey) return;
-    const [fieldKey, currentPending] = match as [PaddingField, PendingEdit];
-
-    // A late acknowledgement cannot clear a newer edit for this field. A
-    // response from a mode that is no longer selected is ignored because mode
-    // changes retire the pending entry above.
-    setPending((current) => {
-      const next = { ...current };
-      if (next[fieldKey]?.editId === ack.editId) delete next[fieldKey];
-      return next;
-    });
-    setDrafts((current) => {
-      if (current[fieldKey] !== currentPending.text) return current;
-      const next = { ...current };
-      delete next[fieldKey];
-      return next;
-    });
   });
 
   createEffect(() => ({ visible: active() && enabled(), key: currentTargetKey() }), ({ visible }) => {
@@ -110,43 +72,31 @@ export default function PaddingSection(props: PaddingSectionProps) {
     const item = field(key);
     return current && item ? paddingGroupText(current.computedStyle.padding, item.sides) : '';
   };
-  const shown = (key: PaddingField) => drafts()[key] ?? confirmed(key);
+  const shown = (key: PaddingField) => {
+    const current = draft();
+    return current?.field === key ? current.text : confirmed(key);
+  };
   const sidesFor = (key: PaddingField, value: number): PaddingValues => {
     const item = field(key);
     if (!item) return {};
     return Object.fromEntries(item.sides.map((side) => [side, value])) as PaddingValues;
   };
   const send = (key: PaddingField, text: string) => {
-    setDrafts((current) => ({ ...current, [key]: text }));
+    editor.write(key, text);
     const value = parsePaddingInput(text);
     if (value === undefined || !enabled()) return;
     const sides = sidesFor(key, value);
     if (Object.keys(sides).length === 0) return;
-    const editId = props.onEdit(sides);
-    const editTarget = target();
-    const editTargetKey = paddingTargetKey(editTarget);
-    if (editId && editTargetKey !== undefined) {
-      setPending((current) => ({
-        ...current,
-        [key]: { editId, targetKey: editTargetKey, text },
-      }));
-    }
+    // ACKs update computed readback, not this field's active edit.
+    props.onEdit(sides);
   };
   const normalize = (key: PaddingField, input: HTMLInputElement) => {
     input.value = confirmed(key);
-    setDrafts((current) => {
-      const next = { ...current };
-      delete next[key];
-      return next;
-    });
+    editor.clear(key);
   };
   const changeMode = (next: PaddingMode) => {
     setMode(next);
-    // Drafts from a previous grouping no longer describe the visible fields.
-    // Retiring their acknowledgements prevents a late response from restoring
-    // an obsolete draft or changing the selected mode.
-    setDrafts({});
-    setPending({});
+    editor.clear();
   };
 
   return (
@@ -214,8 +164,9 @@ export default function PaddingSection(props: PaddingSectionProps) {
               onKeyDown={(event) => {
                 if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
                   event.preventDefault();
-                  const next = adjustPaddingValue(
-                    event.currentTarget.value,
+                  const next = editor.step(
+                    item.key,
+                    confirmed(item.key),
                     event.key === 'ArrowUp' ? 1 : -1,
                   );
                   if (next !== undefined) send(item.key, String(next));
