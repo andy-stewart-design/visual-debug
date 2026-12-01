@@ -13,14 +13,14 @@ pnpm dev
 
 `pnpm dev` starts both apps: WXT launches a development Chrome window, and Vite serves the local integration/playground app. Open the playground URL printed by Vite in that Chrome window.
 
-| Command | Purpose |
-| --- | --- |
-| `pnpm dev` | Run both apps in parallel |
-| `pnpm dev:ext` | Run only the WXT extension |
-| `pnpm dev:int` | Run only the integration/playground app |
-| `pnpm check` | Prepare WXT types and check both apps |
-| `pnpm test:unit` | Run the focused Vitest suite |
-| `pnpm build` | Build both apps for production |
+| Command          | Purpose                                 |
+| ---------------- | --------------------------------------- |
+| `pnpm dev`       | Run both apps in parallel               |
+| `pnpm dev:ext`   | Run only the WXT extension              |
+| `pnpm dev:int`   | Run only the integration/playground app |
+| `pnpm check`     | Prepare WXT types and check both apps   |
+| `pnpm test:unit` | Run the focused Vitest suite            |
+| `pnpm build`     | Build both apps for production          |
 
 Stop the dev processes with Ctrl+C. WXT's launcher may show a Chrome warning about an unsupported automation-related flag; that launcher flag is not part of the built extension.
 
