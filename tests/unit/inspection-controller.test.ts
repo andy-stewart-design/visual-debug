@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createInspectionController, type ControllerSession } from '../../apps/extension/lib/inspection-controller';
-import { INSPECTION_STATE_MESSAGE, makeRequest } from '../../apps/extension/lib/inspection-protocol';
+import { INSPECTION_PREVIEW_MESSAGE, INSPECTION_STATE_MESSAGE, makeRequest } from '../../apps/extension/lib/inspection-protocol';
 
 const wiring = vi.hoisted(() => {
   const api = { addListener: vi.fn(), removeListener: vi.fn(), sendMessage: vi.fn(), createSession: vi.fn() };
@@ -194,6 +194,30 @@ describe('actual content-script wiring', () => {
     expect((await listener(request('start', 'real'), { id: 'extension' })).state.status).toBe('active');
     expect(wiring.createSession).toHaveBeenCalledTimes(1);
     expect(wiring.sendMessage).toHaveBeenCalledWith(expect.objectContaining({ kind: INSPECTION_STATE_MESSAGE }));
+  });
+
+  it('sends preview responses synchronously without claiming unrelated messages', async () => {
+    const { listener } = setup();
+    const sender = { id: 'extension' };
+    const sendResponse = vi.fn();
+    const preview = {
+      kind: INSPECTION_PREVIEW_MESSAGE, tabId: 7, documentId: 'old-doc', sequence: 1,
+      selectionId: 'selected', preview: 'padding', visible: false,
+    };
+    expect(listener({ kind: 'unrelated' }, sender, sendResponse)).toBeUndefined();
+    expect(sendResponse).not.toHaveBeenCalled();
+
+    expect(listener(preview, sender, sendResponse)).toBeUndefined();
+    expect(sendResponse).toHaveBeenCalledExactlyOnceWith({
+      kind: INSPECTION_PREVIEW_MESSAGE, ok: false, tabId: 7, documentId: 'old-doc', sequence: 1,
+    });
+
+    const { identity } = await listener(request('start', 'preview'), sender);
+    sendResponse.mockClear();
+    expect(listener({ ...preview, documentId: identity.documentId, sequence: 2 }, sender, sendResponse)).toBeUndefined();
+    expect(sendResponse).toHaveBeenCalledExactlyOnceWith({
+      kind: INSPECTION_PREVIEW_MESSAGE, ok: true, tabId: 7, documentId: identity.documentId, sequence: 2,
+    });
   });
 
   it('rotates SPA identity, rejects old commands, and allows explicit restart', async () => {
