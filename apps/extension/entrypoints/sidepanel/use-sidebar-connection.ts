@@ -5,7 +5,7 @@ import {
   validateSidebarView,
   type SidebarView,
 } from '../../lib/sidebar-controller';
-import { validateStyleEditResponse, type StyleEditResponse } from '../../lib/inspection-protocol';
+import { validateStyleEditResponse } from '../../lib/inspection-protocol';
 import { validatePaddingValues, type PaddingValues } from '../../lib/style-edit';
 import {
   acceptSidebarEditAck,
@@ -33,7 +33,6 @@ export type SidebarConnection = {
   refresh: () => void;
   preview: (visible: boolean) => void;
   edit: (sides: PaddingValues) => string | undefined;
-  editAck: Accessor<StyleEditResponse | undefined>;
 };
 
 function isStateMessage(value: unknown): value is StateMessage {
@@ -43,7 +42,6 @@ function isStateMessage(value: unknown): value is StateMessage {
 
 export function useSidebarConnection(): SidebarConnection {
   const [model, setModel] = createSignal(createSidebarState());
-  const [editAck, setEditAck] = createSignal<StyleEditResponse | undefined>();
 
   let disposed = false;
   let windowId: number | undefined;
@@ -167,7 +165,6 @@ export function useSidebarConnection(): SidebarConnection {
           // validated snapshot now, but only if it still belongs to the
           // currently selected tab/document/element.
           setModel((state) => acceptSidebarEditAck(state, ack, guard));
-          setEditAck(ack);
         }
         return;
       }
@@ -290,6 +287,5 @@ export function useSidebarConnection(): SidebarConnection {
     refresh,
     preview,
     edit,
-    editAck,
   };
 }

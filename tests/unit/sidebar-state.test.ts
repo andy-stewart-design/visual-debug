@@ -12,6 +12,8 @@ import {
   type SidebarState,
 } from '../../apps/extension/lib/sidebar-state';
 import type { SidebarView } from '../../apps/extension/lib/sidebar-controller';
+import { createPaddingDraft, type PaddingDraft } from '../../apps/extension/lib/padding-draft';
+import { paddingGroupText } from '../../apps/extension/lib/padding-group';
 
 const guard = { epoch: 1, token: 1 };
 const selection = (id: string) => ({
@@ -134,6 +136,41 @@ describe('sidebar state presentation', () => {
     }, guard);
     expect(next.view?.state?.revision).toBe(3);
     expect(next.view?.selection?.computedStyle.padding.top).toBe('8px');
+  });
+
+  it('steps from the active padding draft across a matching interpolated ACK and rapid keys', () => {
+    const initial = view('active', 3, 2);
+    const selected = selection('selected');
+    selected.computedStyle.padding.top = '4.89668px';
+    let model = withView({ ...initial, selection: selected, state: { ...initial.state!, selection: selected } });
+    const readback = () => paddingGroupText(model.view!.selection!.computedStyle.padding, ['top']);
+    let published: PaddingDraft | undefined;
+    const editor = createPaddingDraft((draft) => { published = draft; });
+    const arrowUp = () => {
+      const requested = editor.step('top', readback(), 1);
+      if (requested !== undefined) editor.write('top', String(requested));
+      return requested;
+    };
+
+    editor.write('top', '4.89668');
+    expect(arrowUp()).toBe(5.89668);
+    const acknowledged = selection('selected');
+    acknowledged.computedStyle.padding.top = '5.1px';
+    model = acceptSidebarEditAck(model, {
+      kind: 'visual-debug:style-edit', ok: true, tabId: 3, documentId: 'doc-a', selectionId: 'selected',
+      editId: 'edit-top', property: 'padding', sides: { top: 5.89668 },
+      state: { ...model.view!.state!, revision: 3, selection: acknowledged },
+    }, guard);
+    expect(readback()).toBe('5.1');
+    expect(published).toEqual({ field: 'top', text: '5.89668' });
+    expect(arrowUp()).toBe(6.89668);
+    expect(arrowUp()).toBe(7.89668);
+
+    editor.clear('top');
+    expect(published).toBeUndefined();
+    expect(arrowUp()).toBe(6.1);
+    editor.clear();
+    expect(editor.step('top', '', 1)).toBeUndefined();
   });
 
   it('ignores a stale rejected acknowledgement without changing selection', () => {
