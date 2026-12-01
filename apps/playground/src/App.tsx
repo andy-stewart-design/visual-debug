@@ -1,4 +1,4 @@
-import { For, Show, createSignal, onCleanup, onMount } from 'solid-js'
+import { For, Show, createSignal, onSettled } from 'solid-js'
 import './App.css'
 
 type GeometryCase = {
@@ -125,7 +125,7 @@ function App() {
     window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`)
   }
 
-  onMount(() => {
+  onSettled(() => {
     const observedTarget = (event: Event) => {
       const target = event.target
       if (!(target instanceof Element) || !interactionRoot?.contains(target)) return
@@ -148,13 +148,12 @@ function App() {
     document.addEventListener('click', bubbledTarget)
     setInstrumentationReady(true)
 
-    onCleanup(() => {
+    return () => {
       window.removeEventListener('pointerdown', observedTarget, true)
       window.removeEventListener('click', observedTarget, true)
       document.removeEventListener('pointerdown', bubbledTarget)
       document.removeEventListener('click', bubbledTarget)
-      setInstrumentationReady(false)
-    })
+    }
   })
 
   return (
@@ -244,7 +243,7 @@ function App() {
             <h2 id="interaction-heading">Controls with visible outcomes</h2>
             <p>Every target has a stable outcome so an accidental activation is easy to spot.</p>
           </div>
-          <div class="instrumentation-status" classList={{ ready: instrumentationReady() }}>
+          <div class={{ "instrumentation-status": true, ready: instrumentationReady() }}>
             <span class="status-dot" />
             Page handlers {instrumentationReady() ? 'ready' : 'inactive'}
           </div>
@@ -302,7 +301,7 @@ function App() {
                 class="toggle-button"
                 data-fixture-target="toggle"
                 type="button"
-                aria-pressed={toggleOn()}
+                aria-pressed={toggleOn() ? "true" : "false"}
                 onClick={() => {
                   setToggleOn((value) => !value)
                   setToggleCount((count) => count + 1)
@@ -448,8 +447,9 @@ function App() {
             </Show>
             <Show when={dynamic().comparisonVisible}>
               <div
-                class="dynamic-target dynamic-comparison"
-                classList={{
+                class={{
+                  'dynamic-target': true,
+                  'dynamic-comparison': true,
                   'is-transformed': dynamic().transformed,
                   'is-animated': dynamic().animated,
                   'is-zero-area': dynamic().comparisonZeroArea,

@@ -96,7 +96,7 @@ export async function createInspectionSession(
     const createdTracking = createTrackingController({
       selection,
       picker,
-      isMeasuring: modifiers.held,
+      isMeasuring: modifiers.isHeld,
       isOwnElement: mountedUi.isOwnElement,
       isUiConnected: mountedUi.isUiConnected,
       onUiDisconnected: dispose,
@@ -109,7 +109,7 @@ export async function createInspectionSession(
     }
     tracking = createdTracking;
     removeSelectionListener = selection.subscribeSelection((next) => {
-      if (paddingPreview()?.selectionId !== next?.selectionId) setPaddingPreview(undefined);
+      setPaddingPreview((current) => current?.selectionId === next?.selectionId ? current : undefined);
       onSelection?.(next);
     });
 
@@ -126,14 +126,14 @@ export async function createInspectionSession(
         if (disposed) return;
         if (!intent.visible) {
           setPaddingPreview(undefined);
-        } else if (selection.state().anchor?.selectionId === intent.selectionId) {
+        } else if (selection.getSnapshot().anchor?.selectionId === intent.selectionId) {
           setPaddingPreview({ selectionId: intent.selectionId });
         }
       },
       editStyle(request) {
         if (disposed) return { ok: false, error: 'The inspection session is no longer active.' };
         const target = selection.getTargets().anchor;
-        if (!target || !target.isConnected || selection.state().anchor?.selectionId !== request.selectionId) {
+        if (!target || !target.isConnected || selection.getSnapshot().anchor?.selectionId !== request.selectionId) {
           return { ok: false, error: 'The selected element is no longer current.' };
         }
         if (!applyPaddingStyleEdit(target, request.sides)) {
@@ -142,7 +142,7 @@ export async function createInspectionSession(
         // Refresh synchronously so the page-computed value, dimensions, outlines,
         // measurements, and padding preview all use the cascade's readback.
         selection.refresh();
-        return { ok: true, selection: selection.state().anchor };
+        return { ok: true, selection: selection.getSnapshot().anchor };
       },
       dispose,
     };

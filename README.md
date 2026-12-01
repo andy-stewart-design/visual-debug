@@ -13,14 +13,14 @@ pnpm dev
 
 `pnpm dev` starts both apps: WXT launches a development Chrome window, and Vite serves the local integration/playground app. Open the playground URL printed by Vite in that Chrome window.
 
-| Command | Purpose |
-| --- | --- |
-| `pnpm dev` | Run both apps in parallel |
-| `pnpm dev:ext` | Run only the WXT extension |
-| `pnpm dev:int` | Run only the integration/playground app |
-| `pnpm check` | Prepare WXT types and check both apps |
-| `pnpm test:unit` | Run the focused Vitest suite |
-| `pnpm build` | Build both apps for production |
+| Command          | Purpose                                 |
+| ---------------- | --------------------------------------- |
+| `pnpm dev`       | Run both apps in parallel               |
+| `pnpm dev:ext`   | Run only the WXT extension              |
+| `pnpm dev:int`   | Run only the integration/playground app |
+| `pnpm check`     | Prepare WXT types and check both apps   |
+| `pnpm test:unit` | Run the focused Vitest suite            |
+| `pnpm build`     | Build both apps for production          |
 
 Stop the dev processes with Ctrl+C. WXT's launcher may show a Chrome warning about an unsupported automation-related flag; that launcher flag is not part of the built extension.
 
@@ -86,6 +86,6 @@ plans/sidebar-layout/    Sidebar specification, plan, and acceptance evidence
 plans/measurement-tools/  Original measurement-tool specification and evidence
 ```
 
-Components use `components/kebab-case/index.tsx` with a default PascalCase export and `styles.module.css` imported as `s`. `App.tsx` composes UI; session/Shadow DOM lifecycle remains in `lib/`. Use direct Solid event handlers such as `on:click` inside the isolated UI: document-delegated `onClick` cannot pass WXT's event isolation.
+Components use `components/kebab-case/index.tsx` with a default PascalCase export and `styles.module.css` imported as `s`. `App.tsx` composes UI; session/Shadow DOM lifecycle remains in `lib/`. The injected overlay is display-only. Solid 2 delegates JSX events at each `render` container, so keep the overlay render container inside the WXT shadow root: WXT stops isolated events at the shadow root before they reach the page. Solid 2 removed `on:click`; if a future overlay control needs a native direct listener (for example, for listener options), use `ref` with `addEventListener` and remove the listener on cleanup.
 
 Historical measurement-tool acceptance covered the local integration app, **Pitchfork**, and **eBay**; see the original [manual acceptance evidence](plans/measurement-tools/evidence/manual-acceptance.md). Sidebar and website-access verification, including user-reported Phase 2 approval, is recorded in [sidebar feature evidence](plans/sidebar-layout/evidence/step-2.3.md). The [final production evidence](plans/sidebar-layout/evidence/step-3.1.md) records passing automated/artifact checks and the user's broad approval of the current-production matrix. These are bounded checks, not universal compatibility guarantees. No store publication has been performed.

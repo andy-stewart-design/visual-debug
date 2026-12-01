@@ -1,4 +1,4 @@
-import { render } from 'solid-js/web';
+import { render } from '@solidjs/web';
 import SidepanelApp from './sidepanel-app';
 
 const root = document.getElementById('root');

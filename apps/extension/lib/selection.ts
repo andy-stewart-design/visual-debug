@@ -19,6 +19,8 @@ type SelectionListener = (snapshot: SelectionSnapshot | undefined) => void;
 
 export type SelectionController = {
   readonly state: Accessor<SelectionState>;
+  /** Latest published snapshot for imperative reads before Solid commits. */
+  readonly getSnapshot: () => SelectionState;
   /** Runtime-only target seam for tracking; UI consumers receive snapshots only. */
   readonly getTargets: () => SelectionTargets;
   readonly subscribeTargets: (listener: TargetListener) => () => void;
@@ -158,6 +160,7 @@ export function createSelectionController(): SelectionController {
 
   return {
     state,
+    getSnapshot: () => publishedState,
     getTargets() {
       return { anchor, hover };
     },
