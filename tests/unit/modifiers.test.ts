@@ -87,6 +87,20 @@ describe('createModifierController', () => {
     vi.unstubAllGlobals();
   });
 
+  it('publishes the latest held state to synchronous change listeners', () => {
+    const observed: boolean[] = [];
+    const controller = createModifierController(() => observed.push(controller.isHeld()));
+    try {
+      const keydown = Object.assign(new Event('keydown'), { code: 'AltLeft', key: 'Alt' });
+      windowStub.dispatchEvent(keydown);
+      windowStub.dispatchEvent(new Event('blur'));
+      expect(observed).toEqual([true, false]);
+    } finally {
+      controller.dispose();
+    }
+    expect(controller.isHeld()).toBe(false);
+  });
+
   it('consumes Alt wheel events only while active', () => {
     const controller = createModifierController();
     const wheelRegistration = windowStub.registrations.find(({ type }) => type === 'wheel');

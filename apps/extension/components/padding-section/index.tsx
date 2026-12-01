@@ -63,9 +63,7 @@ export default function PaddingSection(props: PaddingSectionProps) {
   const currentTargetKey = () => paddingTargetKey(target());
   let lastTargetKey: string | undefined;
 
-  createEffect(() => {
-    const current = selection();
-    const key = currentTargetKey();
+  createEffect(() => ({ current: selection(), key: currentTargetKey() }), ({ current, key }) => {
     if (key !== lastTargetKey) {
       lastTargetKey = key;
       setDrafts({});
@@ -74,17 +72,15 @@ export default function PaddingSection(props: PaddingSectionProps) {
     }
   });
 
-  createEffect(() => {
-    const ack = props.editAck();
+  createEffect(() => ({ ack: props.editAck(), entries: Object.entries(pending()), key: currentTargetKey() }), ({ ack, entries, key }) => {
     if (!ack) return;
     const ackKey = paddingTargetKey({
       tabId: ack.tabId,
       documentId: ack.documentId,
       selectionId: ack.selectionId,
     });
-    const entries = Object.entries(pending());
     const match = entries.find(([, value]) => value?.editId === ack.editId && value.targetKey === ackKey);
-    if (!match || currentTargetKey() !== ackKey) return;
+    if (!match || key !== ackKey) return;
     const [fieldKey, currentPending] = match as [PaddingField, PendingEdit];
 
     // A late acknowledgement cannot clear a newer edit for this field. A
@@ -103,8 +99,8 @@ export default function PaddingSection(props: PaddingSectionProps) {
     });
   });
 
-  createEffect(() => {
-    props.onPreview(active() && enabled());
+  createEffect(() => ({ visible: active() && enabled(), key: currentTargetKey() }), ({ visible }) => {
+    props.onPreview(visible);
   });
 
   const field = (key: PaddingField) => paddingFields(mode()).find((item) => item.key === key);

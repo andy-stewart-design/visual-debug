@@ -1,7 +1,8 @@
 import { defineConfig } from 'wxt';
+import solid from '@solidjs/vite-plugin';
 
 export default defineConfig({
-  modules: ['@wxt-dev/module-solid'],
+  vite: () => ({ plugins: [solid()], build: { target: 'esnext' } }),
   manifest: {
     // Persistent web access is intentionally limited to HTTP(S). WXT emits
     // this as MV3 host_permissions and folds it into MV2 permissions for

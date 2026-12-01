@@ -17,7 +17,7 @@ export default function SidebarControls(props: SidebarControlsProps) {
   const canToggle = () => actions().canStart || actions().canStop;
 
   return (
-    <header class={s.header} aria-busy={isBusy()}>
+    <header class={s.header} aria-busy={isBusy() ? "true" : "false"}>
       <label class={s.toggle}>
         <span>
           Active {isBusy() && <span class={s.loading} aria-label="Loading" />}

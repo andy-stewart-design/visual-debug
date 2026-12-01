@@ -1,4 +1,4 @@
-import { createSignal, onCleanup, onMount, type Accessor } from 'solid-js';
+import { createSignal, onCleanup, onSettled, type Accessor } from 'solid-js';
 import { browser } from 'wxt/browser';
 import {
   SIDEBAR_PORT,
@@ -262,7 +262,7 @@ export function useSidebarConnection(): SidebarConnection {
     sendCommand('query');
   };
 
-  onMount(connect);
+  onSettled(connect);
 
   onCleanup(() => {
     disposed = true;

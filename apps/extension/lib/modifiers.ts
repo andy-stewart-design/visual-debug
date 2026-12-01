@@ -38,6 +38,7 @@ function eventModifierKey(event: KeyboardEvent): ModifierKey | undefined {
 
 export type ModifierController = Readonly<{
   held: Accessor<boolean>;
+  isHeld: () => boolean;
   dispose: () => void;
 }>;
 
@@ -83,6 +84,7 @@ export function createModifierController(onChange?: () => void): ModifierControl
 
   return {
     held,
+    isHeld: () => state.held,
     dispose() {
       if (disposed) return;
       disposed = true;

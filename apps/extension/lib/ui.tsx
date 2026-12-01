@@ -1,4 +1,4 @@
-import { render } from 'solid-js/web';
+import { render } from '@solidjs/web';
 import { createShadowRootUi } from 'wxt/utils/content-script-ui/shadow-root';
 import type { ContentScriptContext } from 'wxt/utils/content-script-context';
 import App from '../App';
@@ -59,6 +59,7 @@ export async function mountSessionUi(
       'touchcancel',
     ],
     onMount(uiContainer) {
+      // Solid 2 delegates on this container, inside WXT's shadow isolation boundary.
       solidDispose = render(
         () => <App selection={selection.state} held={held} preview={preview} getAnchor={() => selection.getTargets().anchor} />,
         uiContainer,
